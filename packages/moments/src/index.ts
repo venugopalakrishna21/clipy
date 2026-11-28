@@ -97,6 +97,8 @@ function thinEdges<T>(events: readonly T[], edges: number[], budget: number): nu
   const units: number[][] = [];
   const openKeys = new Map<unknown, number[]>();
   const openButtons = new Map<unknown, number[]>();
+  /** Chord key_downs kept outright: their key_ups must be kept too. */
+  const keptChordKeys = new Map<unknown, number[]>();
   let held = 0;
   for (const i of ordered) {
     const e = at(i);
@@ -108,6 +110,8 @@ function thinEdges<T>(events: readonly T[], edges: number[], budget: number): nu
       held = e.kind === "key_down" ? held + 1 : 0;
     } else if (e.kind === "key_down" && held > 0 && typeof code === "number" && !isModifierKeycode(code)) {
       kept.push(i);
+      if (!keptChordKeys.has(code)) keptChordKeys.set(code, []);
+      keptChordKeys.get(code)!.push(i);
     } else if (e.kind === "key_down" || e.kind === "down") {
       const open = e.kind === "key_down" ? openKeys : openButtons;
       const id = e.kind === "key_down" ? code : e.button;
@@ -116,12 +120,20 @@ function thinEdges<T>(events: readonly T[], edges: number[], budget: number): nu
       if (!open.has(id)) open.set(id, []);
       open.get(id)!.push(units.length - 1);
     } else {
-      const open = e.kind === "key_up" ? openKeys : openButtons;
-      const id = e.kind === "key_up" ? code : e.button;
-      const pending = open.get(id);
-      const unitIndex = pending?.shift();
-      if (unitIndex !== undefined) units[unitIndex].push(i);
-      else units.push([i]);
+      // If the matching key_down was a chord press kept outright, keep
+      // its key_up too so the planner never sees an unpaired press.
+      const chordPending = e.kind === "key_up" ? keptChordKeys.get(code) : undefined;
+      if (chordPending?.length) {
+        chordPending.shift();
+        kept.push(i);
+      } else {
+        const open = e.kind === "key_up" ? openKeys : openButtons;
+        const id = e.kind === "key_up" ? code : e.button;
+        const pending = open.get(id);
+        const unitIndex = pending?.shift();
+        if (unitIndex !== undefined) units[unitIndex].push(i);
+        else units.push([i]);
+      }
     }
   }
   if (kept.length >= budget) return evenly(kept, budget);

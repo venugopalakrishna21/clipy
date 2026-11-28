@@ -369,3 +369,50 @@ describe("long typing sessions", () => {
     expect(pairs.some((d) => kept.has(d))).toBe(true);
   });
 });
+
+describe("chord key release pairing (#283)", () => {
+  it("keeps the key_up of a chord key when thinning drops other units", () => {
+    // Minimal reproduction from the issue: a click pair, then a Control
+    // hold with a chord press inside. Budget 5 forces thinning.
+    const events = [
+      { kind: "down",     time_ms: 0, button: 1, x: 1, y: 1 },
+      { kind: "up",       time_ms: 1, button: 1, x: 1, y: 1 },
+      { kind: "key_down", time_ms: 2, key_code: 59 },          // Control down
+      { kind: "key_down", time_ms: 3, key_code: 40 },          // "k" down -> chord
+      { kind: "key_up",   time_ms: 4, key_code: 40 },          // "k" up
+      { kind: "key_up",   time_ms: 5, key_code: 59 },          // Control up
+    ];
+    const out = boundInteractions(events, 5);
+
+    const hasChordDown = out.some((e) => e.kind === "key_down" && e.key_code === 40);
+    const hasChordUp   = out.some((e) => e.kind === "key_up"   && e.key_code === 40);
+    // Before the fix: hasChordDown was true, hasChordUp was false.
+    expect(hasChordDown).toBe(true);
+    expect(hasChordUp).toBe(true);
+  });
+
+  it("keeps both press and release for every chord key in a multi-chord hold", () => {
+    // Control + k, Control + c inside a single hold, plus clicks before.
+    const events = [
+      { kind: "down",     time_ms: 0,  button: 0, x: 10, y: 10 },
+      { kind: "up",       time_ms: 1,  button: 0, x: 10, y: 10 },
+      { kind: "down",     time_ms: 2,  button: 0, x: 20, y: 20 },
+      { kind: "up",       time_ms: 3,  button: 0, x: 20, y: 20 },
+      { kind: "key_down", time_ms: 10, key_code: 59 },         // Control
+      { kind: "key_down", time_ms: 11, key_code: 40 },         // k down
+      { kind: "key_up",   time_ms: 12, key_code: 40 },         // k up
+      { kind: "key_down", time_ms: 13, key_code: 8 },          // c down
+      { kind: "key_up",   time_ms: 14, key_code: 8 },          // c up
+      { kind: "key_up",   time_ms: 15, key_code: 59 },         // Control up
+    ];
+    // Budget tight enough to force thinning of click units.
+    const out = boundInteractions(events, 7);
+
+    for (const code of [40, 8]) {
+      const down = out.some((e) => e.kind === "key_down" && e.key_code === code);
+      const up   = out.some((e) => e.kind === "key_up"   && e.key_code === code);
+      expect(down).toBe(true);
+      expect(up).toBe(true);
+    }
+  });
+});
